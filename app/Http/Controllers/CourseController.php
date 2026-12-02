@@ -4,13 +4,23 @@ namespace App\Http\Controllers;
 
 use App\Models\Course;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
 class CourseController extends Controller
 {
-    public function index()
+    /**
+     * Admin sees every course; a normal user sees only their own.
+     */
+    public function index(Request $request)
     {
-        return view('course.list', ['courses' => Course::all()]);
+        $user = $request->user();
+
+        $courses = $user->isAdmin()
+            ? Course::with('user')->latest()->get()
+            : $user->courses()->with('user')->latest()->get();
+
+        return view('course.list', ['courses' => $courses]);
     }
 
     public function create()
@@ -18,9 +28,14 @@ class CourseController extends Controller
         return view('course.create');
     }
 
+    /**
+     * The owner is always the logged-in user, never a value from the form.
+     */
     public function store(Request $request)
     {
-        $course = Course::create($request->validate($this->rules()));
+        $validated = $request->validate($this->rules());
+
+        $course = $request->user()->courses()->create($validated);
 
         return redirect()
             ->route('courses.index')
@@ -29,16 +44,22 @@ class CourseController extends Controller
 
     public function show(Course $course)
     {
+        Gate::authorize('manage-course', $course);
+
         return view('course.detail', ['course' => $course]);
     }
 
     public function edit(Course $course)
     {
+        Gate::authorize('manage-course', $course);
+
         return view('course.edit', ['course' => $course]);
     }
 
     public function update(Request $request, Course $course)
     {
+        Gate::authorize('manage-course', $course);
+
         $course->update($request->validate($this->rules()));
 
         return redirect()
@@ -48,6 +69,8 @@ class CourseController extends Controller
 
     public function destroy(Course $course)
     {
+        Gate::authorize('manage-course', $course);
+
         $course->delete();
 
         return redirect()
@@ -55,6 +78,9 @@ class CourseController extends Controller
             ->with('success', 'Course deleted successfully!');
     }
 
+    /**
+     * Validation rules. Note: there is no 'user_id' rule, so it can never come from the browser.
+     */
     private function rules(): array
     {
         return [
